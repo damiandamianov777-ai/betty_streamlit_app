@@ -12,6 +12,10 @@ st.set_page_config(page_title="Betty Rewards Economy", layout="wide")
 DEFAULT_FOLDER = str(Path(__file__).parent)
 PAGES = ["1. Data confirmation", "2. Wheel revenue proof", "3. Sunday Wheel test", "4. Grid game"]
 FILE_STEMS = {"wheel": ["Wheel of Spins", "Wheel_of_Spins"], "revenue": ["Player Revenue", "Player_Revenue"]}
+GITHUB_FILES = {
+    "wheel": ("Wheel of Spins.csv", "https://raw.githubusercontent.com/damiandamianov777-ai/betty_streamlit_app/main/Wheel%20of%20Spins.csv"),
+    "revenue": ("Player Revenue.csv", "https://raw.githubusercontent.com/damiandamianov777-ai/betty_streamlit_app/main/Player%20Revenue.csv"),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -21,6 +25,12 @@ FILE_STEMS = {"wheel": ["Wheel of Spins", "Wheel_of_Spins"], "revenue": ["Player
 def load_path(path, modified, kind):
     columns = an.WHEEL_COLUMNS if kind == "wheel" else an.REVENUE_COLUMNS
     return an.clean(an.read_table(path, Path(path).name), columns, kind.title())
+
+
+@st.cache_data(show_spinner="Reading file from GitHub...", ttl=3600)
+def load_github(url, filename, kind):
+    columns = an.WHEEL_COLUMNS if kind == "wheel" else an.REVENUE_COLUMNS
+    return an.clean(an.read_table(url, filename), columns, kind.title())
 
 
 @st.cache_data(show_spinner="Reading file...")
@@ -114,7 +124,7 @@ def load_data():
         "wheel": st.sidebar.file_uploader("Wheel Spins file", type=["csv", "ods", "xlsx"]),
         "revenue": st.sidebar.file_uploader("Player Revenue file", type=["csv", "ods", "xlsx"]),
     }
-    folder = st.sidebar.text_input("...or read from this folder", DEFAULT_FOLDER)
+    folder = st.sidebar.text_input("Local fallback folder (used if GitHub is unavailable)", DEFAULT_FOLDER)
     frames, key = {}, []
     try:
         for kind, upload in uploads.items():
@@ -122,12 +132,19 @@ def load_data():
                 frames[kind] = load_upload(upload, kind)
                 key.append((upload.name, upload.size, getattr(upload, "file_id", "")))
             else:
-                path = find_default(folder, kind)
-                if path is None:
-                    return None
-                modified = path.stat().st_mtime
-                frames[kind] = load_path(str(path), modified, kind)
-                key.append((str(path), modified))
+                filename, url = GITHUB_FILES[kind]
+                try:
+                    frames[kind] = load_github(url, filename, kind)
+                    key.append(("github", url))
+                except Exception as github_error:
+                    path = find_default(folder, kind)
+                    if path is None:
+                        raise FileNotFoundError(
+                            f"{filename} could not be loaded from GitHub. Add it to the repository or upload it in the sidebar."
+                        ) from github_error
+                    modified = path.stat().st_mtime
+                    frames[kind] = load_path(str(path), modified, kind)
+                    key.append((str(path), modified))
             st.sidebar.caption(f"{kind.title()}: {len(frames[kind]):,} rows loaded")
     except Exception as error:  # show any file problem to the user
         st.sidebar.error(f"Could not read the data: {error}")
