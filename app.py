@@ -1,6 +1,7 @@
 """Betty rewards economy: Streamlit app.  Run with:  python -m streamlit run app.py"""
 from pathlib import Path
 
+import altair as alt
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -106,6 +107,45 @@ def show_checks(df, title):
     else:
         st.error(f"{passed} of {total} checks passed. The claimed values describe the week of 21-27 July 2025.")
     table(df)
+
+
+DAILY_KPIS = {
+    "Players": "players",
+    "Spins": "spins",
+    "Rewards ($)": "rewards_usd",
+    "Net revenue ($)": "net_revenue",
+    "Revenue players": "revenue_players",
+    "Spins per player": "spins_per_player",
+    "Reward ($) per player": "rewards_usd_per_player",
+    "Rewards (% of revenue)": "rewards_pct_of_revenue",
+    "Betty Coins awarded": "coins",
+}
+
+
+def daily_kpi_charts(totals):
+    """One line chart per selected KPI: the KPIs have very different scales, so they
+    don't share an axis (a shared axis flattens the small ones into a line at zero)."""
+    chosen = st.multiselect("KPIs to display", list(DAILY_KPIS),
+                            default=["Players", "Spins", "Rewards ($)", "Rewards (% of revenue)"],
+                            key="daily_totals_kpis")
+    if not chosen:
+        st.info("Select at least one KPI to display the daily time series.")
+    data = totals.assign(date=pd.to_datetime(totals["date"]))
+    cols = st.columns(2)
+    for i, label in enumerate(chosen):
+        column = DAILY_KPIS[label]
+        chart = alt.Chart(data).mark_line(point=alt.OverlayMarkDef(size=60), strokeWidth=2).encode(
+            x=alt.X("date:T", title=None, axis=alt.Axis(format="%a %d %b", tickCount="day")),
+            # y fitted to the data (not from zero) so day-to-day changes are visible
+            y=alt.Y(f"{column}:Q", title=None, scale=alt.Scale(zero=False, nice=True)),
+            tooltip=[alt.Tooltip("date:T", title="Date", format="%a %d %b %Y"),
+                     alt.Tooltip(f"{column}:Q", title=label, format=",.4~f")],
+        ).properties(height=240)
+        with cols[i % 2]:
+            st.markdown(f"**{label}**")
+            st.altair_chart(chart, use_container_width=True)
+    with st.expander("Show table"):
+        table(totals)
 
 
 def percent(df, digits=3):
@@ -225,31 +265,7 @@ def page_confirmation(wheel, revenue, key):
         with views[2]:
             table(daily["rewards_usd"], index=True)
         with views[3]:
-            totals = daily["daily_totals"].copy()
-            totals["date"] = pd.to_datetime(totals["date"])
-            kpi_columns = {
-                "Players": "players",
-                "Spins": "spins",
-                "Rewards ($)": "rewards_usd",
-                "Net revenue ($)": "net_revenue",
-                "Revenue players": "revenue_players",
-                "Spins per player": "spins_per_player",
-                "Reward ($) per player": "rewards_usd_per_player",
-                "Rewards (% of revenue)": "rewards_pct_of_revenue",
-            }
-            selected_kpis = st.multiselect(
-                "KPIs to display",
-                options=list(kpi_columns),
-                default=["Players", "Spins"],
-                key="daily_totals_kpis",
-            )
-            if selected_kpis:
-                chart_data = totals[["date", *[kpi_columns[name] for name in selected_kpis]]].copy()
-                chart_data = chart_data.rename(columns={kpi_columns[name]: name for name in selected_kpis})
-                st.line_chart(chart_data, x="date", y=selected_kpis, use_container_width=True)
-                st.caption("Selected KPIs share one vertical axis. For clearer comparisons, select metrics with similar units.")
-            else:
-                st.info("Select at least one KPI to display the daily time series.")
+            daily_kpi_charts(daily["daily_totals"])
         with views[4]:
             table(daily["daily_by_status"])
         st.download_button("Download day x status detail (CSV)",
