@@ -46,6 +46,11 @@ def cached_confirmation(key, _wheel, _revenue):
             *an.behaviour(_wheel, _revenue))
 
 
+@st.cache_data(show_spinner="Building daily spins and rewards...")
+def cached_daily_spins(key, _wheel, _revenue):
+    return an.daily_spins_rewards(_wheel, _revenue)
+
+
 @st.cache_data(show_spinner="Proving revenue figures...")
 def cached_proof(key, _wheel, _revenue):
     return an.revenue_proof(_wheel, _revenue), an.daily_wheel_structure(_wheel)
@@ -206,6 +211,26 @@ def page_confirmation(wheel, revenue, key):
         table(wheel.head(50))
         st.write("Player Revenue")
         table(revenue.head(50))
+
+        st.subheader("N: Daily spins / rewards, players per status per day")
+        st.caption("Each spin counts under the status it was spun with. Totals count each player once, "
+                   "so they can be lower than the sum of the statuses. Rewards use 10,000 Betty Coins = $1. "
+                   "Rewards as % of revenue is blank where net revenue was zero or negative.")
+        daily = cached_daily_spins(key, wheel, revenue)
+        views = st.tabs(["Players", "Spins", "Rewards ($)", "Daily totals", "Day x status detail"])
+        with views[0]:
+            table(daily["players"], index=True)
+        with views[1]:
+            table(daily["spins"], index=True)
+        with views[2]:
+            table(daily["rewards_usd"], index=True)
+        with views[3]:
+            table(daily["daily_totals"])
+        with views[4]:
+            table(daily["daily_by_status"])
+        st.download_button("Download day x status detail (CSV)",
+                           daily["daily_by_status"].to_csv(index=False),
+                           "daily_spins_rewards_by_status.csv", "text/csv")
 
 
 # ---------------------------------------------------------------------------

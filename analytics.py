@@ -175,6 +175,81 @@ def revenue_proof(wheel, revenue):
     return out
 
 
+def status_order(statuses):
+    """Sort '1 - Member' ... '99 - Vip' by the number before ' - ' (others last)."""
+    def rank(s):
+        head = str(s).split(" - ")[0]
+        return int(head) if head.isdigit() else 10_000
+    return sorted(pd.unique(pd.Series(statuses).dropna()), key=rank)
+
+
+def daily_spins_rewards(wheel, revenue):
+    """N: daily spins / rewards and players per status per day.
+
+    Each spin counts under the status it was spun with. 'players' counts unique player IDs,
+    so the Total row/column counts a player once even if they spun under two statuses.
+    Returns a dict of tables."""
+    rev = revenue.assign(status=revenue["status"].fillna("Unknown"))
+    order = status_order(wheel["status"])
+
+    spins = wheel.groupby(["date", "status"]).agg(
+        players=("playerid", "nunique"), spins=("playerid", "size"),
+        coins=("bettycoinreward", "sum"))
+    money = rev.groupby(["date", "status"]).agg(
+        revenue_players=("playerid", "nunique"), net_revenue=("playerrevenue", "sum"))
+    d = spins.join(money, how="left").fillna(0).reset_index()
+    d[["players", "spins", "coins", "revenue_players"]] = d[
+        ["players", "spins", "coins", "revenue_players"]].astype(int)
+    d["rewards_usd"] = d["coins"] / COINS
+    d["spins_per_player"] = d["spins"] / d["players"]
+    d["rewards_usd_per_player"] = d["rewards_usd"] / d["players"]
+    d["spinner_share_pct"] = 100 * d["players"] / d["revenue_players"].where(d["revenue_players"] > 0)
+    d["rewards_pct_of_revenue"] = 100 * d["rewards_usd"] / d["net_revenue"].where(d["net_revenue"] > 0)
+    d["status"] = pd.Categorical(d["status"], categories=order, ordered=True)
+    d = d.sort_values(["date", "status"]).reset_index(drop=True)
+    d.insert(1, "weekday", d["date"].dt.day_name())
+    d["date"] = d["date"].dt.strftime("%Y-%m-%d")
+    d["status"] = d["status"].astype(str)
+    d = d.round({"rewards_usd": 2, "net_revenue": 2, "spins_per_player": 3,
+                 "rewards_usd_per_player": 4, "spinner_share_pct": 1, "rewards_pct_of_revenue": 2})
+
+    def pivot(name, column, how):
+        p = wheel.pivot_table(index="status", columns="date", values=column, aggfunc=how)
+        p = p.reindex(order).fillna(0)
+        p.columns = pd.to_datetime(p.columns).strftime("%Y-%m-%d %a")
+        if name == "players":
+            p["Total"] = wheel.groupby("status")["playerid"].nunique().reindex(order)
+            p.loc["Total"] = wheel.groupby("date")["playerid"].nunique().tolist() + [wheel["playerid"].nunique()]
+            return p.astype(int)
+        if name == "rewards_usd":
+            p = p / COINS
+        p["Total"] = p.sum(axis=1)
+        p.loc["Total"] = p.sum()
+        return p.round(2) if name == "rewards_usd" else p.astype(int)
+
+    totals = wheel.groupby("date").agg(players=("playerid", "nunique"), spins=("playerid", "size"),
+                                       coins=("bettycoinreward", "sum"))
+    totals["rewards_usd"] = totals["coins"] / COINS
+    totals["net_revenue"] = revenue.groupby("date")["playerrevenue"].sum()
+    totals["revenue_players"] = revenue.groupby("date")["playerid"].nunique()
+    totals["spins_per_player"] = totals["spins"] / totals["players"]
+    totals["rewards_usd_per_player"] = totals["rewards_usd"] / totals["players"]
+    totals["rewards_pct_of_revenue"] = 100 * totals["rewards_usd"] / totals["net_revenue"]
+    totals = totals.reset_index()
+    totals.insert(1, "weekday", totals["date"].dt.day_name())
+    totals["date"] = totals["date"].dt.strftime("%Y-%m-%d")
+    totals = totals.round({"rewards_usd": 2, "net_revenue": 2, "spins_per_player": 3,
+                           "rewards_usd_per_player": 4, "rewards_pct_of_revenue": 2})
+
+    return {
+        "daily_by_status": d,
+        "players": pivot("players", "playerid", "nunique"),
+        "spins": pivot("spins", "playerid", "size"),
+        "rewards_usd": pivot("rewards_usd", "bettycoinreward", "sum"),
+        "daily_totals": totals,
+    }
+
+
 def daily_wheel_structure(wheel):
     w = add_week_fields(wheel)
     order = w.drop_duplicates("status").sort_values("rank")["status"].tolist()
