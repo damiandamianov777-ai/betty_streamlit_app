@@ -225,7 +225,31 @@ def page_confirmation(wheel, revenue, key):
         with views[2]:
             table(daily["rewards_usd"], index=True)
         with views[3]:
-            table(daily["daily_totals"])
+            totals = daily["daily_totals"].copy()
+            totals["date"] = pd.to_datetime(totals["date"])
+            kpi_columns = {
+                "Players": "players",
+                "Spins": "spins",
+                "Rewards ($)": "rewards_usd",
+                "Net revenue ($)": "net_revenue",
+                "Revenue players": "revenue_players",
+                "Spins per player": "spins_per_player",
+                "Reward ($) per player": "rewards_usd_per_player",
+                "Rewards (% of revenue)": "rewards_pct_of_revenue",
+            }
+            selected_kpis = st.multiselect(
+                "KPIs to display",
+                options=list(kpi_columns),
+                default=["Players", "Spins"],
+                key="daily_totals_kpis",
+            )
+            if selected_kpis:
+                chart_data = totals[["date", *[kpi_columns[name] for name in selected_kpis]]].copy()
+                chart_data = chart_data.rename(columns={kpi_columns[name]: name for name in selected_kpis})
+                st.line_chart(chart_data, x="date", y=selected_kpis, use_container_width=True)
+                st.caption("Selected KPIs share one vertical axis. For clearer comparisons, select metrics with similar units.")
+            else:
+                st.info("Select at least one KPI to display the daily time series.")
         with views[4]:
             table(daily["daily_by_status"])
         st.download_button("Download day x status detail (CSV)",
