@@ -148,6 +148,43 @@ def daily_kpi_charts(totals):
         table(totals)
 
 
+STATUS_KPIS = {**{k: v for k, v in DAILY_KPIS.items()}, "Spinner share of revenue players (%)": "spinner_share_pct"}
+
+
+def status_kpi_charts(detail):
+    """Day x status detail as time series: one chart per selected KPI, one line per status.
+    Statuses share an axis within a chart (same units); KPIs never share one."""
+    statuses = an.status_order(detail["status"])
+    left, right = st.columns([2, 3])
+    chosen = left.multiselect("KPIs to display", list(STATUS_KPIS), default=["Players"],
+                              key="status_kpis")
+    picked = right.multiselect("Statuses", statuses, default=statuses, key="status_filter")
+    if not chosen or not picked:
+        st.info("Select at least one KPI and one status to display the time series.")
+    data = detail[detail["status"].isin(picked)].copy()
+    data["date"] = pd.to_datetime(data["date"])
+    # colour follows the status (fixed domain), so filtering never repaints the others
+    colour = alt.Color("status:N", title="Status",
+                       scale=alt.Scale(domain=statuses, scheme="tableau10"),
+                       sort=statuses, legend=alt.Legend(orient="right"))
+    for label in chosen:
+        column = STATUS_KPIS[label]
+        hover = alt.selection_point(fields=["status"], on="pointerover", clear="pointerout")
+        chart = alt.Chart(data).mark_line(point=alt.OverlayMarkDef(size=50), strokeWidth=2).encode(
+            x=alt.X("date:T", title=None, axis=alt.Axis(format="%a %d %b", tickCount="day")),
+            y=alt.Y(f"{column}:Q", title=None, scale=alt.Scale(zero=False, nice=True)),
+            color=colour,
+            opacity=alt.condition(hover, alt.value(1), alt.value(0.25)),
+            tooltip=[alt.Tooltip("date:T", title="Date", format="%a %d %b %Y"),
+                     alt.Tooltip("status:N", title="Status"),
+                     alt.Tooltip(f"{column}:Q", title=label, format=",.4~f")],
+        ).add_params(hover).properties(height=320)
+        st.markdown(f"**{label} by status**")
+        st.altair_chart(chart, use_container_width=True)
+    with st.expander("Show table"):
+        table(data.assign(date=data["date"].dt.strftime("%Y-%m-%d")))
+
+
 def percent(df, digits=3):
     return df.apply(lambda col: col.map(lambda v: f"{v:.{digits}%}"))
 
@@ -267,7 +304,7 @@ def page_confirmation(wheel, revenue, key):
         with views[3]:
             daily_kpi_charts(daily["daily_totals"])
         with views[4]:
-            table(daily["daily_by_status"])
+            status_kpi_charts(daily["daily_by_status"])
         st.download_button("Download day x status detail (CSV)",
                            daily["daily_by_status"].to_csv(index=False),
                            "daily_spins_rewards_by_status.csv", "text/csv")
