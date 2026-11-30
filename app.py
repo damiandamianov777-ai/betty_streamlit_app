@@ -106,7 +106,7 @@ def show_checks(df, title):
         st.success(f"{passed} of {total} checks passed")
     else:
         st.error(f"{passed} of {total} checks passed. The claimed values describe the week of 21-27 July 2025.")
-    table(df)
+    table(df.drop(columns="Claimed", errors="ignore"))
 
 
 DAILY_KPIS = {
